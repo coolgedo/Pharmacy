@@ -26,7 +26,22 @@ PROMPT = """أنت مساعد محاسبي. استخرج البيانات من �
 def parse_excel(file) -> list[dict]:
     df = pd.read_excel(file)
     return df.to_dict(orient="records")
-
+def parse_excel(file) -> list[dict]:
+    try:
+        # قراءة الإكسيل وتحويله لنص عشان الذكاء الاصطناعي يفهمه
+        df = pd.read_excel(file, engine='openpyxl' if file.name.endswith('.xlsx') else 'xlrd', header=None)
+        csv_text = df.to_csv(index=False)
+        
+        # نطلب من Gemini يقرأ الجدول ويستخرج البيانات الحقيقية ويتجاهل الهيدر
+        prompt = PROMPT + "\n\nهذا هو محتوى ملف الإكسيل (قد يكون فيه بيانات في الأعلى، ركز على الجدول الحقيقي):\n" + csv_text
+        response = model.generate_content(
+            [prompt],
+            generation_config={"response_mime_type": "application/json"},
+        )
+        result = json.loads(response.text)
+        return result.get("rows", [])
+    except Exception as e:
+        raise Exception(f"فشل في قراءة الإكسيل بواسطة AI: {e}")
 def parse_with_gemini(content: bytes, file_name: str) -> dict:
     if file_name.lower().endswith(".pdf"):
         import PyPDF2, io

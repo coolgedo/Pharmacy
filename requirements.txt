@@ -1,0 +1,8 @@
+streamlit>=1.36
+streamlit-authenticator>=0.3.2
+pandas
+plotly
+openpyxl
+PyPDF2
+google-generativeai
+python-dotenv

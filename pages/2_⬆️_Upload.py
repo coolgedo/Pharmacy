@@ -14,14 +14,16 @@ file = st.file_uploader(
 )
 
 if file and st.button("🔍 تحليل الملف", type="primary"):
-    with st.spinner("جارٍ التحليل..."):
+    with st.spinner("جارٍ التحليل... (لو الملف كبير هياخد دقيقة)"):
         try:
+            # محاولة القراءة كإكسيل أولاً
             if file.name.lower().endswith((".xlsx", ".xls", ".csv")):
                 rows = parse_excel(file)
                 st.session_state["parsed_rows"] = rows
                 st.session_state["parsed_type"] = upload_type
                 st.success(f"تم قراءة {len(rows)} سجلاً (Excel، بدون استهلاك حصة AI)")
             else:
+                # لو صورة أو PDF، استخدم الذكاء الاصطناعي
                 result = parse_with_gemini(file.read(), file.name)
                 st.session_state["parsed_rows"] = result.get("rows", [])
                 st.session_state["parsed_type"] = result.get("type", upload_type)
@@ -36,6 +38,7 @@ if file and st.button("🔍 تحليل الملف", type="primary"):
         except Exception as e:
             st.error(f"فشل التحليل: {e}")
 
+# --- تأكيد الحفظ ---
 if st.session_state.get("parsed_rows"):
     if st.button("✅ تأكيد الحفظ في قاعدة البيانات", type="primary"):
         rows = st.session_state["parsed_rows"]

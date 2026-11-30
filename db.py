@@ -45,3 +45,25 @@ def init_db():
     """)
     conn.commit()
     conn.close()
+def get_bank_balance(conn, as_of_date):
+    """حساب رصيد البنك الحقيقي حتى تاريخ معين"""
+    cur = conn.cursor()
+    # بنجمع كل الإيداعات ونطرح كل السحوبات اللي قبل التاريخ ده
+    cur.execute("""
+        SELECT 
+            SUM(credit) - SUM(debit) 
+        FROM bank_transactions 
+        WHERE date <= ?
+    """, (as_of_date,))
+    result = cur.fetchone()[0]
+    return result if result else 0.0
+
+def get_supplier_totals(conn):
+    """حساب إجمالي مستحقات الموردين"""
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT SUM(amount - paid) 
+        FROM supplier_invoices
+    """)
+    result = cur.fetchone()[0]
+    return result if result else 0.0

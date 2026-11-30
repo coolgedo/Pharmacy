@@ -4,7 +4,7 @@ import base64
 import pandas as pd
 import google.generativeai as genai
 from dotenv import load_dotenv
-
+model = genai.GenerativeModel("gemini-3.8-flash")
 load_dotenv()
 genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
 model = genai.GenerativeModel("gemini-2.5-flash")

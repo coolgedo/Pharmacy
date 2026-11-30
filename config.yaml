@@ -1,0 +1,14 @@
+cookie:
+  expiry_days: 30
+  key: pharmacy_dashboard_secret_key
+  name: pharmacy_dashboard
+
+credentials:
+  usernames:
+    owner:
+      email: owner@pharmacy.com
+      name: صاحب الصيدلية
+      password: admin123        # غيرها لكلمة سر قوية بعدين
+      logged_in: false
+      roles:
+        - admin

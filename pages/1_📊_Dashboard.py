@@ -1,99 +1,75 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-from db import get_conn
+from db import get_conn, get_bank_balance, get_supplier_totals
 
-st.title("📊 لوحة التحكم")
+st.set_page_config(page_title="لوحة تحكم الدكتورة", layout="wide")
+st.title("📊 خلاصة الحسابات (لوحة تحكم الدكتورة)")
 
+# اختيار التاريخ
 as_of = st.date_input("عرض البيانات حتى تاريخ", value=pd.Timestamp.today())
+
 conn = get_conn()
 
-bank = pd.read_sql(
-    "SELECT * FROM bank_transactions WHERE date <= ? ORDER BY date",
-    conn, params=[str(as_of)],
-)
-bank_balance = bank["balance"].iloc[-1] if not bank.empty else 0
+# 1. حساب رصيد البنك
+bank_balance = get_bank_balance(conn, str(as_of))
 
-sales = pd.read_sql(
-    "SELECT * FROM sales WHERE date <= ?", conn, params=[str(as_of)]
-)
+# 2. حساب المبيعات (بنقراها من جدول المبيعات)
+sales = pd.read_sql("SELECT * FROM sales WHERE date <= ?", conn, params=[str(as_of)])
 revenue = sales["revenue"].sum() if not sales.empty else 0
 cogs = sales["cost"].sum() if not sales.empty else 0
 
+# 3. حساب المخزون
 inv = pd.read_sql("SELECT * FROM inventory", conn)
 stock_value = (inv["qty"] * inv["unit_cost"]).sum() if not inv.empty else 0
 
-sup = pd.read_sql("""
-  SELECT s.id, s.name,
-         COALESCE(SUM(i.amount - i.paid), 0) AS outstanding
-  FROM suppliers s
-  LEFT JOIN supplier_invoices i ON i.supplier_id = s.id
-  GROUP BY s.id
-""", conn)
-sup_total = sup["outstanding"].sum() if not sup.empty else 0
+# 4. حساب مستحقات الموردين
+sup_total = get_supplier_totals(conn)
 
+# --- عرض الخلاصة (اللي الدكتورة هتشوفه) ---
+st.markdown("### 📌 الخلاصة المالية")
 c1, c2, c3, c4, c5 = st.columns(5)
-c1.metric("🏦 رصيد البنك", f"{bank_balance:,.0f}")
-c2.metric("💰 المبيعات", f"{revenue:,.0f}")
-c3.metric("📉 تكلفة المبيعات", f"{cogs:,.0f}")
-c4.metric("📦 المخزون", f"{stock_value:,.0f}")
-c5.metric("🚚 مستحقات الموردين", f"{sup_total:,.0f}")
+c1.metric("🏦 رصيد البنك", f"{bank_balance:,.2f}")
+c2.metric("💰 إجمالي المبيعات", f"{revenue:,.2f}")
+c3.metric("📉 تكلفة المبيعات", f"{cogs:,.2f}")
+c4.metric("📦 قيمة المخزون", f"{stock_value:,.2f}")
+c5.metric("🚚 مستحقات الموردين", f"{sup_total:,.2f}")
 
 st.divider()
 
-tab_bank, tab_sup, tab_inv, tab_sales = st.tabs(
-    ["🏦 البنك", "🚚 الموردين", "📦 المخزون", "📈 المبيعات"]
-)
+# --- التفاصيل (Drill-down) ---
+tab_bank, tab_sales, tab_sup = st.tabs(["🏦 حركة البنك", "📈 تفاصيل المبيعات", "🚚 الموردين"])
 
 with tab_bank:
+    st.subheader("كشف حساب البنك")
+    bank = pd.read_sql("SELECT * FROM bank_transactions WHERE date <= ? ORDER BY date DESC", conn, params=[str(as_of)])
     if not bank.empty:
-        bank["date"] = pd.to_datetime(bank["date"])
-        bank["month"] = bank["date"].dt.to_period("M").astype(str)
-        monthly = bank.groupby("month")["balance"].last().reset_index()
-        fig = px.line(
-            monthly, x="month", y="balance",
-            markers=True, title="تغير رصيد البنك شهرياً",
-        )
-        st.plotly_chart(fig, use_container_width=True)
         st.dataframe(bank, use_container_width=True)
     else:
-        st.info("لا توجد بيانات بنكية")
+        st.info("لا توجد حركات بنكية حتى هذا التاريخ")
+
+with tab_sales:
+    st.subheader("تفاصيل المبيعات اليومية")
+    if not sales.empty:
+        st.dataframe(sales, use_container_width=True)
+        # رسم بياني
+        sales['date'] = pd.to_datetime(sales['date'])
+        fig = px.bar(sales, x="date", y=["revenue", "cost"], barmode="group", title="المبيعات والتكلفة")
+        st.plotly_chart(fig, use_container_width=True)
+    else:
+        st.info("لا توجد مبيعات مسجلة")
 
 with tab_sup:
+    st.subheader("الموردين والمستحقات")
+    sup = pd.read_sql("""
+        SELECT s.name as "اسم المورد", SUM(i.amount - i.paid) as "المتبقي عليه"
+        FROM suppliers s
+        JOIN supplier_invoices i ON i.supplier_id = s.id
+        GROUP BY s.id
+    """, conn)
     if not sup.empty:
-        selected = st.selectbox("اختر مورداً", ["—"] + sup["name"].tolist())
-        if selected != "—":
-            sid = int(sup.loc[sup["name"] == selected, "id"].iloc[0])
-            invs = pd.read_sql(
-                "SELECT * FROM supplier_invoices WHERE supplier_id = ?",
-                conn, params=[sid],
-            )
-            pays = pd.read_sql(
-                "SELECT * FROM supplier_payments WHERE supplier_id = ?",
-                conn, params=[sid],
-            )
-            st.subheader("الفواتير")
-            st.dataframe(invs, use_container_width=True)
-            st.subheader("المدفوعات")
-            st.dataframe(pays, use_container_width=True)
+        st.dataframe(sup, use_container_width=True)
     else:
         st.info("لا توجد بيانات موردين")
 
-with tab_inv:
-    if not inv.empty:
-        st.dataframe(inv, use_container_width=True)
-    else:
-        st.info("لا توجد بيانات مخزون")
-
-with tab_sales:
-    if not sales.empty:
-        sales["date"] = pd.to_datetime(sales["date"])
-        sales["month"] = sales["date"].dt.to_period("M").astype(str)
-        ms = sales.groupby("month")[["revenue", "cost"]].sum().reset_index()
-        fig = px.bar(
-            ms, x="month", y=["revenue", "cost"],
-            barmode="group", title="المبيعات والتكلفة شهرياً",
-        )
-        st.plotly_chart(fig, use_container_width=True)
-    else:
-        st.info("لا توجد بيانات مبيعات")
+conn.close()
